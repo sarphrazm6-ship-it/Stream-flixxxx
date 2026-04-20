@@ -1,0 +1,652 @@
+import { useState, useEffect, useRef } from "react";
+
+const ADMIN_PASSWORD = "admin123";
+
+const SAMPLE_MOVIES = [
+  {
+    id: 1,
+    title: "Cosmic Drift",
+    thumbnail: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=400&h=220&fit=crop",
+    banner: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1200&h=500&fit=crop",
+    description: "A breathtaking journey through the cosmos where humanity's last ship searches for a new home among the stars.",
+    genre: ["Sci-Fi", "Drama"],
+    year: 2024,
+    rating: "8.7",
+    duration: "2h 18m",
+    qualities: ["4K", "1080p", "720p", "480p"],
+    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+    likes: 1247,
+    saves: 843,
+    featured: true,
+  },
+  {
+    id: 2,
+    title: "Neon Shadows",
+    thumbnail: "https://images.unsplash.com/photo-1557683316-973673baf926?w=400&h=220&fit=crop",
+    banner: "https://images.unsplash.com/photo-1557683316-973673baf926?w=1200&h=500&fit=crop",
+    description: "In a cyberpunk city where light never dies, one detective unravels a conspiracy that goes deeper than anyone imagined.",
+    genre: ["Thriller", "Sci-Fi"],
+    year: 2024,
+    rating: "9.1",
+    duration: "1h 54m",
+    qualities: ["4K", "1080p", "720p"],
+    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+    likes: 2891,
+    saves: 1203,
+    featured: false,
+  },
+  {
+    id: 3,
+    title: "The Last Ember",
+    thumbnail: "https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?w=400&h=220&fit=crop",
+    banner: "https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?w=1200&h=500&fit=crop",
+    description: "When the world freezes over, a small group of survivors must keep one fire burning — the fire of hope.",
+    genre: ["Drama", "Adventure"],
+    year: 2023,
+    rating: "7.9",
+    duration: "2h 5m",
+    qualities: ["1080p", "720p", "480p"],
+    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+    likes: 987,
+    saves: 612,
+    featured: false,
+  },
+  {
+    id: 4,
+    title: "Monsoon Protocol",
+    thumbnail: "https://images.unsplash.com/photo-1501854140801-50d01698950b?w=400&h=220&fit=crop",
+    banner: "https://images.unsplash.com/photo-1501854140801-50d01698950b?w=1200&h=500&fit=crop",
+    description: "A secret government project, a whistleblower, and a storm that changes everything — some secrets are worth dying for.",
+    genre: ["Action", "Thriller"],
+    year: 2024,
+    rating: "8.3",
+    duration: "1h 48m",
+    qualities: ["4K", "1080p", "720p", "480p"],
+    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4",
+    likes: 1654,
+    saves: 921,
+    featured: false,
+  },
+];
+
+const GENRES = ["All", "Action", "Drama", "Sci-Fi", "Thriller", "Adventure", "Comedy", "Horror"];
+
+export default function StreamFlix() {
+  const [movies, setMovies] = useState(SAMPLE_MOVIES);
+  const [view, setView] = useState("home"); // home | player | admin | saved
+  const [selectedMovie, setSelectedMovie] = useState(null);
+  const [savedMovies, setSavedMovies] = useState([]);
+  const [likedMovies, setLikedMovies] = useState([]);
+  const [selectedGenre, setSelectedGenre] = useState("All");
+  const [selectedQuality, setSelectedQuality] = useState("1080p");
+  const [adminMode, setAdminMode] = useState(false);
+  const [adminPwInput, setAdminPwInput] = useState("");
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminTab, setAdminTab] = useState("add"); // add | manage
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [newMovie, setNewMovie] = useState({
+    title: "", description: "", genre: [], year: new Date().getFullYear(),
+    rating: "", duration: "", qualities: ["1080p", "720p"],
+    videoUrl: "", thumbnail: "", banner: "", featured: false,
+  });
+  const [notification, setNotification] = useState(null);
+  const videoRef = useRef(null);
+  const playerRef = useRef(null);
+  const controlsTimer = useRef(null);
+
+  const featuredMovie = movies.find(m => m.featured) || movies[0];
+
+  const filteredMovies = movies.filter(m => {
+    const genreMatch = selectedGenre === "All" || m.genre.includes(selectedGenre);
+    const searchMatch = m.title.toLowerCase().includes(searchQuery.toLowerCase());
+    return genreMatch && searchMatch;
+  });
+
+  const showNotif = (msg, type = "success") => {
+    setNotification({ msg, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const handleSave = (movie) => {
+    if (savedMovies.find(m => m.id === movie.id)) {
+      setSavedMovies(savedMovies.filter(m => m.id !== movie.id));
+      showNotif("Removed from saved", "info");
+    } else {
+      setSavedMovies([...savedMovies, movie]);
+      showNotif("Saved to your list!");
+    }
+  };
+
+  const handleLike = (movie) => {
+    if (likedMovies.includes(movie.id)) {
+      setLikedMovies(likedMovies.filter(id => id !== movie.id));
+      setMovies(movies.map(m => m.id === movie.id ? { ...m, likes: m.likes - 1 } : m));
+    } else {
+      setLikedMovies([...likedMovies, movie.id]);
+      setMovies(movies.map(m => m.id === movie.id ? { ...m, likes: m.likes + 1 } : m));
+    }
+  };
+
+  const playMovie = (movie) => {
+    setSelectedMovie(movie);
+    setSelectedQuality(movie.qualities[1] || movie.qualities[0]);
+    setView("player");
+    setProgress(0);
+    setCurrentTime(0);
+  };
+
+  const nextMovie = () => {
+    const idx = movies.findIndex(m => m.id === selectedMovie.id);
+    const next = movies[(idx + 1) % movies.length];
+    playMovie(next);
+  };
+
+  const prevMovie = () => {
+    const idx = movies.findIndex(m => m.id === selectedMovie.id);
+    const prev = movies[(idx - 1 + movies.length) % movies.length];
+    playMovie(prev);
+  };
+
+  useEffect(() => {
+    if (view === "player" && videoRef.current) {
+      videoRef.current.load();
+      videoRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    }
+  }, [view, selectedMovie]);
+
+  const handleVideoTime = () => {
+    if (videoRef.current) {
+      setCurrentTime(videoRef.current.currentTime);
+      setDuration(videoRef.current.duration || 0);
+      setProgress((videoRef.current.currentTime / (videoRef.current.duration || 1)) * 100);
+    }
+  };
+
+  const handleSeek = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const pct = x / rect.width;
+    if (videoRef.current && videoRef.current.duration) {
+      videoRef.current.currentTime = pct * videoRef.current.duration;
+    }
+  };
+
+  const togglePlay = () => {
+    if (videoRef.current) {
+      if (isPlaying) { videoRef.current.pause(); } else { videoRef.current.play(); }
+      setIsPlaying(!isPlaying);
+    }
+  };
+
+  const handleMouseMove = () => {
+    setShowControls(true);
+    clearTimeout(controlsTimer.current);
+    controlsTimer.current = setTimeout(() => setShowControls(false), 3000);
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      playerRef.current?.requestFullscreen();
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen();
+      setIsFullscreen(false);
+    }
+  };
+
+  const formatTime = (t) => {
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  };
+
+  const handleAdminLogin = () => {
+    if (adminPwInput === ADMIN_PASSWORD) {
+      setAdminMode(true);
+      setShowAdminLogin(false);
+      setAdminPwInput("");
+      setView("admin");
+      showNotif("Admin access granted!");
+    } else {
+      showNotif("Wrong password!", "error");
+    }
+  };
+
+  const handleAddMovie = () => {
+    if (!newMovie.title || !newMovie.videoUrl || !newMovie.thumbnail) {
+      showNotif("Title, Video URL & Thumbnail required!", "error");
+      return;
+    }
+    const movie = { ...newMovie, id: Date.now(), likes: 0, saves: 0 };
+    setMovies([...movies, movie]);
+    setNewMovie({
+      title: "", description: "", genre: [], year: new Date().getFullYear(),
+      rating: "", duration: "", qualities: ["1080p", "720p"],
+      videoUrl: "", thumbnail: "", banner: "", featured: false,
+    });
+    showNotif("Movie added successfully!");
+  };
+
+  const handleDeleteMovie = (id) => {
+    setMovies(movies.filter(m => m.id !== id));
+    setSavedMovies(savedMovies.filter(m => m.id !== id));
+    showNotif("Movie deleted", "info");
+  };
+
+  const toggleGenreInNew = (g) => {
+    setNewMovie(prev => ({
+      ...prev,
+      genre: prev.genre.includes(g) ? prev.genre.filter(x => x !== g) : [...prev.genre, g],
+    }));
+  };
+
+  const toggleQualityInNew = (q) => {
+    setNewMovie(prev => ({
+      ...prev,
+      qualities: prev.qualities.includes(q) ? prev.qualities.filter(x => x !== q) : [...prev.qualities, q],
+    }));
+  };
+
+  // PLAYER VIEW
+  if (view === "player" && selectedMovie) {
+    return (
+      <div style={{
+        background: "#000", height: "100vh", width: "100%", overflow: "hidden",
+        fontFamily: "'Bebas Neue', 'Impact', sans-serif", position: "relative",
+      }}>
+        {notification && (
+          <div style={{
+            position: "fixed", top: 20, right: 20, zIndex: 9999,
+            background: notification.type === "error" ? "#e50914" : notification.type === "info" ? "#333" : "#e50914",
+            color: "#fff", padding: "10px 20px", borderRadius: 4, fontSize: 14,
+            fontFamily: "sans-serif", fontWeight: 600, letterSpacing: 1,
+          }}>{notification.msg}</div>
+        )}
+        <div ref={playerRef} style={{ position: "relative", width: "100%", height: "100vh" }}
+          onMouseMove={handleMouseMove} onClick={togglePlay}>
+          <video ref={videoRef} src={selectedMovie.videoUrl} style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }}
+            onTimeUpdate={handleVideoTime} onEnded={() => { setIsPlaying(false); setProgress(100); }}
+            volume={volume} muted={isMuted} />
+
+          {/* Top bar */}
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, padding: "20px 30px",
+            background: "linear-gradient(to bottom, rgba(0,0,0,0.9), transparent)",
+            display: "flex", alignItems: "center", gap: 20,
+            opacity: showControls ? 1 : 0, transition: "opacity 0.3s",
+          }}>
+            <button onClick={(e) => { e.stopPropagation(); setView("home"); setIsPlaying(false); if(videoRef.current) videoRef.current.pause(); }}
+              style={{ background: "none", border: "none", color: "#e50914", fontSize: 28, cursor: "pointer", fontFamily: "sans-serif" }}>←</button>
+            <div>
+              <div style={{ color: "#fff", fontSize: 22, letterSpacing: 3 }}>{selectedMovie.title}</div>
+              <div style={{ color: "#aaa", fontSize: 12, fontFamily: "sans-serif", letterSpacing: 1 }}>
+                {selectedMovie.year} • {selectedMovie.duration} • ⭐ {selectedMovie.rating}
+              </div>
+            </div>
+          </div>
+
+          {/* Big play icon */}
+          {!isPlaying && (
+            <div style={{
+              position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)",
+              fontSize: 80, color: "rgba(255,255,255,0.8)", pointerEvents: "none",
+            }}>▶</div>
+          )}
+
+          {/* Bottom controls */}
+          <div style={{
+            position: "absolute", bottom: 0, left: 0, right: 0, padding: "20px 30px",
+            background: "linear-gradient(to top, rgba(0,0,0,0.95), transparent)",
+            opacity: showControls ? 1 : 0, transition: "opacity 0.3s",
+          }} onClick={e => e.stopPropagation()}>
+            {/* Progress bar */}
+            <div style={{ marginBottom: 14, cursor: "pointer", padding: "6px 0" }} onClick={handleSeek}>
+              <div style={{ height: 4, background: "#555", borderRadius: 2, position: "relative" }}>
+                <div style={{ position: "absolute", left: 0, top: 0, height: "100%", width: `${progress}%`, background: "#e50914", borderRadius: 2 }} />
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                <button onClick={prevMovie} style={{ background: "none", border: "none", color: "#fff", fontSize: 20, cursor: "pointer" }}>⏮</button>
+                <button onClick={togglePlay} style={{ background: "#e50914", border: "none", color: "#fff", fontSize: 18, cursor: "pointer", width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  {isPlaying ? "⏸" : "▶"}
+                </button>
+                <button onClick={nextMovie} style={{ background: "none", border: "none", color: "#fff", fontSize: 20, cursor: "pointer" }}>⏭</button>
+                <button onClick={() => { setIsMuted(!isMuted); if(videoRef.current) videoRef.current.muted = !isMuted; }}
+                  style={{ background: "none", border: "none", color: "#fff", fontSize: 18, cursor: "pointer" }}>
+                  {isMuted ? "🔇" : "🔊"}
+                </button>
+                <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume}
+                  onChange={e => { setVolume(+e.target.value); if(videoRef.current) videoRef.current.volume = +e.target.value; }}
+                  style={{ width: 80, accentColor: "#e50914" }} />
+                <span style={{ color: "#ccc", fontSize: 12, fontFamily: "sans-serif" }}>{formatTime(currentTime)} / {formatTime(duration)}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                {/* Quality selector */}
+                <select value={selectedQuality} onChange={e => setSelectedQuality(e.target.value)}
+                  style={{ background: "#222", border: "1px solid #555", color: "#fff", padding: "4px 8px", borderRadius: 4, fontSize: 12, cursor: "pointer" }}>
+                  {selectedMovie.qualities.map(q => <option key={q} value={q}>{q}</option>)}
+                </select>
+                <button onClick={() => { handleSave(selectedMovie); }}
+                  style={{ background: savedMovies.find(m => m.id === selectedMovie.id) ? "#e50914" : "rgba(255,255,255,0.15)", border: "none", color: "#fff", padding: "6px 14px", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "sans-serif" }}>
+                  {savedMovies.find(m => m.id === selectedMovie.id) ? "✓ Saved" : "+ Save"}
+                </button>
+                <button onClick={() => handleLike(selectedMovie)}
+                  style={{ background: likedMovies.includes(selectedMovie.id) ? "#e50914" : "rgba(255,255,255,0.15)", border: "none", color: "#fff", padding: "6px 14px", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "sans-serif" }}>
+                  👍 {selectedMovie.likes}
+                </button>
+                <button onClick={toggleFullscreen}
+                  style={{ background: "none", border: "none", color: "#fff", fontSize: 20, cursor: "pointer" }}>⛶</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Up next */}
+        <div style={{
+          position: "absolute", bottom: showControls ? 120 : 20, right: 20,
+          opacity: showControls ? 1 : 0, transition: "all 0.3s",
+        }} onClick={e => e.stopPropagation()}>
+          {(() => {
+            const idx = movies.findIndex(m => m.id === selectedMovie.id);
+            const next = movies[(idx + 1) % movies.length];
+            return (
+              <div onClick={nextMovie} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 10, background: "rgba(0,0,0,0.8)", padding: "10px 14px", borderRadius: 8, border: "1px solid #333" }}>
+                <img src={next.thumbnail} alt={next.title} style={{ width: 80, height: 50, objectFit: "cover", borderRadius: 4 }} />
+                <div>
+                  <div style={{ color: "#aaa", fontSize: 10, fontFamily: "sans-serif" }}>UP NEXT</div>
+                  <div style={{ color: "#fff", fontSize: 13, letterSpacing: 1 }}>{next.title}</div>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+    );
+  }
+
+  // ADMIN VIEW
+  if (view === "admin" && adminMode) {
+    return (
+      <div style={{
+        background: "#0a0a0a", minHeight: "100vh", fontFamily: "sans-serif", color: "#fff",
+      }}>
+        {notification && (
+          <div style={{
+            position: "fixed", top: 20, right: 20, zIndex: 9999,
+            background: notification.type === "error" ? "#e50914" : "#1a1a1a",
+            color: "#fff", padding: "10px 20px", borderRadius: 4, fontSize: 14,
+            fontWeight: 600, border: "1px solid #333",
+          }}>{notification.msg}</div>
+        )}
+        {/* Admin Header */}
+        <div style={{ background: "#111", padding: "16px 30px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #222" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <span style={{ color: "#e50914", fontSize: 22, fontWeight: 900, letterSpacing: 2, fontFamily: "'Bebas Neue', Impact, sans-serif" }}>STREAMFLIX</span>
+            <span style={{ background: "#e50914", color: "#fff", fontSize: 10, padding: "2px 8px", borderRadius: 2, fontWeight: 700, letterSpacing: 2 }}>ADMIN</span>
+          </div>
+          <div style={{ display: "flex", gap: 12 }}>
+            <button onClick={() => setAdminTab("add")} style={{ background: adminTab === "add" ? "#e50914" : "#222", border: "none", color: "#fff", padding: "8px 18px", borderRadius: 4, cursor: "pointer", fontWeight: 600 }}>+ Add Movie</button>
+            <button onClick={() => setAdminTab("manage")} style={{ background: adminTab === "manage" ? "#e50914" : "#222", border: "none", color: "#fff", padding: "8px 18px", borderRadius: 4, cursor: "pointer", fontWeight: 600 }}>Manage ({movies.length})</button>
+            <button onClick={() => { setAdminMode(false); setView("home"); }} style={{ background: "#333", border: "none", color: "#fff", padding: "8px 18px", borderRadius: 4, cursor: "pointer" }}>← Exit Admin</button>
+          </div>
+        </div>
+
+        <div style={{ maxWidth: 900, margin: "0 auto", padding: "30px 20px" }}>
+          {adminTab === "add" && (
+            <div>
+              <h2 style={{ color: "#e50914", marginBottom: 24, letterSpacing: 2 }}>ADD NEW MOVIE</h2>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
+                {[
+                  ["Title *", "title", "text"],
+                  ["Year", "year", "number"],
+                  ["Rating (e.g. 8.5)", "rating", "text"],
+                  ["Duration (e.g. 2h 10m)", "duration", "text"],
+                  ["Video URL *", "videoUrl", "url"],
+                  ["Thumbnail URL *", "thumbnail", "url"],
+                  ["Banner URL", "banner", "url"],
+                ].map(([label, key, type]) => (
+                  <div key={key} style={{ gridColumn: key === "videoUrl" || key === "thumbnail" || key === "banner" ? "1 / -1" : "auto" }}>
+                    <label style={{ display: "block", color: "#aaa", fontSize: 12, marginBottom: 6, letterSpacing: 1 }}>{label}</label>
+                    <input type={type} value={newMovie[key]} onChange={e => setNewMovie({ ...newMovie, [key]: e.target.value })}
+                      style={{ width: "100%", background: "#1a1a1a", border: "1px solid #333", color: "#fff", padding: "10px 12px", borderRadius: 6, fontSize: 14, outline: "none", boxSizing: "border-box" }} />
+                  </div>
+                ))}
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <label style={{ display: "block", color: "#aaa", fontSize: 12, marginBottom: 6, letterSpacing: 1 }}>Description</label>
+                  <textarea value={newMovie.description} onChange={e => setNewMovie({ ...newMovie, description: e.target.value })} rows={3}
+                    style={{ width: "100%", background: "#1a1a1a", border: "1px solid #333", color: "#fff", padding: "10px 12px", borderRadius: 6, fontSize: 14, outline: "none", resize: "vertical", boxSizing: "border-box" }} />
+                </div>
+                <div>
+                  <label style={{ display: "block", color: "#aaa", fontSize: 12, marginBottom: 8, letterSpacing: 1 }}>Genres</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {GENRES.filter(g => g !== "All").map(g => (
+                      <button key={g} onClick={() => toggleGenreInNew(g)} style={{ background: newMovie.genre.includes(g) ? "#e50914" : "#222", border: "1px solid #444", color: "#fff", padding: "5px 12px", borderRadius: 20, cursor: "pointer", fontSize: 12 }}>{g}</button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: "block", color: "#aaa", fontSize: 12, marginBottom: 8, letterSpacing: 1 }}>Available Qualities</label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {["4K", "1080p", "720p", "480p", "360p"].map(q => (
+                      <button key={q} onClick={() => toggleQualityInNew(q)} style={{ background: newMovie.qualities.includes(q) ? "#e50914" : "#222", border: "1px solid #444", color: "#fff", padding: "5px 12px", borderRadius: 20, cursor: "pointer", fontSize: 12 }}>{q}</button>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 12 }}>
+                  <input type="checkbox" id="featured" checked={newMovie.featured} onChange={e => setNewMovie({ ...newMovie, featured: e.target.checked })} style={{ width: 18, height: 18, accentColor: "#e50914" }} />
+                  <label htmlFor="featured" style={{ color: "#ccc", cursor: "pointer" }}>Set as Featured (Hero Banner)</label>
+                </div>
+              </div>
+              {newMovie.thumbnail && (
+                <div style={{ marginTop: 16 }}>
+                  <div style={{ color: "#aaa", fontSize: 12, marginBottom: 8 }}>THUMBNAIL PREVIEW</div>
+                  <img src={newMovie.thumbnail} alt="preview" style={{ width: 200, height: 120, objectFit: "cover", borderRadius: 6, border: "1px solid #333" }} onError={e => e.target.style.display = "none"} />
+                </div>
+              )}
+              <button onClick={handleAddMovie} style={{ marginTop: 24, background: "#e50914", border: "none", color: "#fff", padding: "14px 40px", borderRadius: 6, cursor: "pointer", fontSize: 16, fontWeight: 700, letterSpacing: 2 }}>
+                + ADD MOVIE
+              </button>
+            </div>
+          )}
+
+          {adminTab === "manage" && (
+            <div>
+              <h2 style={{ color: "#e50914", marginBottom: 24, letterSpacing: 2 }}>MANAGE MOVIES</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {movies.map(movie => (
+                  <div key={movie.id} style={{ background: "#111", borderRadius: 8, padding: "14px 18px", display: "flex", alignItems: "center", gap: 16, border: "1px solid #222" }}>
+                    <img src={movie.thumbnail} alt={movie.title} style={{ width: 90, height: 56, objectFit: "cover", borderRadius: 4 }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: 16 }}>{movie.title} {movie.featured && <span style={{ background: "#e50914", fontSize: 10, padding: "2px 6px", borderRadius: 2, marginLeft: 8 }}>FEATURED</span>}</div>
+                      <div style={{ color: "#777", fontSize: 12, marginTop: 2 }}>{movie.year} • {movie.genre.join(", ")} • {movie.qualities.join(", ")} • 👍 {movie.likes}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button onClick={() => { setMovies(movies.map(m => m.id === movie.id ? { ...m, featured: !m.featured } : { ...m, featured: false })); showNotif(movie.featured ? "Unfeatured" : "Set as featured!"); }}
+                        style={{ background: movie.featured ? "#333" : "#1a1a1a", border: "1px solid #444", color: "#fff", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontSize: 11 }}>
+                        {movie.featured ? "Unfeature" : "★ Feature"}
+                      </button>
+                      <button onClick={() => handleDeleteMovie(movie.id)}
+                        style={{ background: "#1a0000", border: "1px solid #e50914", color: "#e50914", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontSize: 11 }}>
+                        🗑 Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // MAIN HOME VIEW
+  const displayMovies = view === "saved" ? savedMovies : filteredMovies;
+
+  return (
+    <div style={{ background: "#0a0a0a", minHeight: "100vh", fontFamily: "sans-serif", color: "#fff" }}>
+      {notification && (
+        <div style={{
+          position: "fixed", top: 20, right: 20, zIndex: 9999,
+          background: notification.type === "error" ? "#e50914" : "#1a1a1a",
+          color: "#fff", padding: "10px 20px", borderRadius: 4, fontSize: 14,
+          fontWeight: 600, border: "1px solid #333",
+        }}>{notification.msg}</div>
+      )}
+
+      {/* Admin Login Modal */}
+      {showAdminLogin && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ background: "#111", border: "1px solid #333", borderRadius: 12, padding: 40, width: 340 }}>
+            <div style={{ color: "#e50914", fontSize: 22, fontWeight: 900, letterSpacing: 3, marginBottom: 6 }}>ADMIN ACCESS</div>
+            <div style={{ color: "#555", fontSize: 12, marginBottom: 24 }}>Enter admin password to continue</div>
+            <input type="password" placeholder="Password" value={adminPwInput} onChange={e => setAdminPwInput(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleAdminLogin()}
+              style={{ width: "100%", background: "#1a1a1a", border: "1px solid #333", color: "#fff", padding: "12px", borderRadius: 6, fontSize: 14, outline: "none", boxSizing: "border-box", marginBottom: 14 }} />
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={handleAdminLogin} style={{ flex: 1, background: "#e50914", border: "none", color: "#fff", padding: "12px", borderRadius: 6, cursor: "pointer", fontWeight: 700, fontSize: 14 }}>LOGIN</button>
+              <button onClick={() => { setShowAdminLogin(false); setAdminPwInput(""); }} style={{ flex: 1, background: "#222", border: "none", color: "#fff", padding: "12px", borderRadius: 6, cursor: "pointer" }}>Cancel</button>
+            </div>
+            <div style={{ color: "#555", fontSize: 11, marginTop: 14, textAlign: "center" }}>Hint: admin123</div>
+          </div>
+        </div>
+      )}
+
+      {/* Navbar */}
+      <nav style={{
+        position: "sticky", top: 0, zIndex: 100, background: "rgba(10,10,10,0.95)",
+        backdropFilter: "blur(10px)", borderBottom: "1px solid #1a1a1a",
+        padding: "0 30px", display: "flex", alignItems: "center", height: 60, gap: 30,
+      }}>
+        <span style={{ color: "#e50914", fontSize: 24, fontWeight: 900, letterSpacing: 3, fontFamily: "'Bebas Neue', Impact, sans-serif", flex: "0 0 auto" }}>STREAMFLIX</span>
+        <div style={{ display: "flex", gap: 6 }}>
+          {["home", "saved"].map(v => (
+            <button key={v} onClick={() => setView(v)} style={{
+              background: view === v ? "#e50914" : "none", border: "none",
+              color: view === v ? "#fff" : "#999", padding: "6px 14px",
+              borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 13, textTransform: "capitalize",
+            }}>{v === "saved" ? `♥ Saved (${savedMovies.length})` : "Home"}</button>
+          ))}
+        </div>
+        <div style={{ flex: 1, maxWidth: 300 }}>
+          <input placeholder="🔍 Search movies..." value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setView("home"); }}
+            style={{ width: "100%", background: "#1a1a1a", border: "1px solid #2a2a2a", color: "#fff", padding: "7px 14px", borderRadius: 20, fontSize: 13, outline: "none", boxSizing: "border-box" }} />
+        </div>
+        <button onClick={() => setShowAdminLogin(true)} style={{ marginLeft: "auto", background: "#1a1a1a", border: "1px solid #333", color: "#888", padding: "7px 16px", borderRadius: 4, cursor: "pointer", fontSize: 12, letterSpacing: 1 }}>
+          🔐 Admin
+        </button>
+      </nav>
+
+      {/* Hero Banner */}
+      {view === "home" && !searchQuery && featuredMovie && (
+        <div style={{ position: "relative", height: 480, overflow: "hidden" }}>
+          <img src={featuredMovie.banner || featuredMovie.thumbnail} alt={featuredMovie.title}
+            style={{ width: "100%", height: "100%", objectFit: "cover", filter: "brightness(0.45)" }} />
+          <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to right, rgba(10,10,10,0.95) 0%, rgba(10,10,10,0.4) 60%, transparent 100%)" }} />
+          <div style={{ position: "absolute", bottom: 50, left: 50, maxWidth: 480 }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              {featuredMovie.genre.map(g => <span key={g} style={{ background: "rgba(229,9,20,0.2)", border: "1px solid rgba(229,9,20,0.5)", color: "#e50914", fontSize: 11, padding: "2px 10px", borderRadius: 20, letterSpacing: 1 }}>{g}</span>)}
+            </div>
+            <h1 style={{ fontSize: 52, fontWeight: 900, margin: "0 0 12px", letterSpacing: 2, lineHeight: 1, fontFamily: "'Bebas Neue', Impact, sans-serif" }}>{featuredMovie.title}</h1>
+            <div style={{ color: "#aaa", fontSize: 13, marginBottom: 12 }}>
+              {featuredMovie.year} • {featuredMovie.duration} • ⭐ {featuredMovie.rating} • {featuredMovie.qualities[0]}
+            </div>
+            <p style={{ color: "#ccc", fontSize: 14, lineHeight: 1.6, marginBottom: 24 }}>{featuredMovie.description}</p>
+            <div style={{ display: "flex", gap: 12 }}>
+              <button onClick={() => playMovie(featuredMovie)} style={{ background: "#e50914", border: "none", color: "#fff", padding: "12px 28px", borderRadius: 6, cursor: "pointer", fontWeight: 700, fontSize: 15, display: "flex", alignItems: "center", gap: 8 }}>
+                ▶ Play Now
+              </button>
+              <button onClick={() => handleSave(featuredMovie)} style={{ background: savedMovies.find(m => m.id === featuredMovie.id) ? "#555" : "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", padding: "12px 22px", borderRadius: 6, cursor: "pointer", fontWeight: 600, fontSize: 15 }}>
+                {savedMovies.find(m => m.id === featuredMovie.id) ? "✓ Saved" : "+ My List"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Genre filter */}
+      {view === "home" && (
+        <div style={{ padding: "20px 30px 10px", display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
+          {GENRES.map(g => (
+            <button key={g} onClick={() => setSelectedGenre(g)} style={{
+              background: selectedGenre === g ? "#e50914" : "#1a1a1a",
+              border: "1px solid " + (selectedGenre === g ? "#e50914" : "#2a2a2a"),
+              color: "#fff", padding: "6px 16px", borderRadius: 20, cursor: "pointer",
+              fontSize: 13, fontWeight: 600, whiteSpace: "nowrap",
+            }}>{g}</button>
+          ))}
+        </div>
+      )}
+
+      {/* Movie Grid */}
+      <div style={{ padding: "20px 30px 40px" }}>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 18, letterSpacing: 1, color: "#ddd" }}>
+          {view === "saved" ? "My List" : searchQuery ? `Results for "${searchQuery}"` : selectedGenre === "All" ? "All Movies" : selectedGenre}
+          <span style={{ color: "#555", fontSize: 13, fontWeight: 400, marginLeft: 10 }}>({displayMovies.length})</span>
+        </div>
+        {displayMovies.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "60px 0", color: "#444" }}>
+            <div style={{ fontSize: 48, marginBottom: 16 }}>🎬</div>
+            <div style={{ fontSize: 18, color: "#555" }}>{view === "saved" ? "No saved movies yet" : "No movies found"}</div>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+            {displayMovies.map(movie => (
+              <MovieCard key={movie.id} movie={movie} onPlay={playMovie} onSave={handleSave} onLike={handleLike}
+                isSaved={!!savedMovies.find(m => m.id === movie.id)} isLiked={likedMovies.includes(movie.id)} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MovieCard({ movie, onPlay, onSave, onLike, isSaved, isLiked }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      style={{ position: "relative", borderRadius: 8, overflow: "hidden", cursor: "pointer", transition: "transform 0.2s", transform: hovered ? "scale(1.03)" : "scale(1)", background: "#111" }}>
+      <div style={{ position: "relative", paddingTop: "56.25%" }}>
+        <img src={movie.thumbnail} alt={movie.title} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        {hovered && (
+          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <button onClick={() => onPlay(movie)} style={{ background: "#e50914", border: "none", color: "#fff", borderRadius: "50%", width: 52, height: 52, fontSize: 20, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>▶</button>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={(e) => { e.stopPropagation(); onSave(movie); }} style={{ background: isSaved ? "#e50914" : "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", padding: "5px 10px", borderRadius: 4, cursor: "pointer", fontSize: 11 }}>
+                {isSaved ? "✓" : "+"} Save
+              </button>
+              <button onClick={(e) => { e.stopPropagation(); onLike(movie); }} style={{ background: isLiked ? "#e50914" : "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", padding: "5px 10px", borderRadius: 4, cursor: "pointer", fontSize: 11 }}>
+                👍 {movie.likes}
+              </button>
+            </div>
+          </div>
+        )}
+        {movie.featured && <div style={{ position: "absolute", top: 8, left: 8, background: "#e50914", color: "#fff", fontSize: 9, padding: "2px 6px", borderRadius: 2, fontWeight: 700, letterSpacing: 1 }}>FEATURED</div>}
+        <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,0.7)", color: "#fff", fontSize: 10, padding: "2px 6px", borderRadius: 2 }}>
+          {movie.qualities[0]}
+        </div>
+      </div>
+      <div style={{ padding: "10px 12px" }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{movie.title}</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ color: "#777", fontSize: 11 }}>{movie.year} • {movie.duration}</span>
+          <span style={{ color: "#f5c518", fontSize: 11 }}>⭐ {movie.rating}</span>
+        </div>
+        <div style={{ marginTop: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {movie.genre.slice(0, 2).map(g => <span key={g} style={{ background: "#1a1a1a", border: "1px solid #2a2a2a", color: "#888", fontSize: 9, padding: "1px 6px", borderRadius: 10 }}>{g}</span>)}
+        </div>
+      </div>
+    </div>
+  );
+}
